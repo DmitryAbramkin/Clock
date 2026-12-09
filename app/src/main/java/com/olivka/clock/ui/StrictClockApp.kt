@@ -108,6 +108,9 @@ fun StrictClockApp(
         else -> initialScreen ?: rootTab
     }
     var currentScreen by remember { mutableStateOf(initialTargetScreen) }
+    // The app screen a foreground ring covered, so dismissing the wake-up
+    // screen can return there instead of closing the activity.
+    var screenBeforeWakeUp by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTimerId by remember { mutableIntStateOf(initialTimerId) }
 
     LaunchedEffect(navigationRequests) {
@@ -192,6 +195,11 @@ fun StrictClockApp(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && AlarmService.isRinging) {
+                if (currentScreen != "WakeUp") {
+                    screenBeforeWakeUp = currentScreen.takeIf {
+                        AlarmService.currentRingStartedInForeground
+                    }
+                }
                 currentScreen = "WakeUp"
                 activeAlarmId = AlarmService.currentAlarmId
                 activeSoundUri = AlarmService.currentSoundUri
@@ -210,6 +218,11 @@ fun StrictClockApp(
     val ringing by AlarmService.ringing.collectAsState()
     LaunchedEffect(ringing) {
         if (ringing) {
+            if (currentScreen != "WakeUp") {
+                screenBeforeWakeUp = currentScreen.takeIf {
+                    AlarmService.currentRingStartedInForeground
+                }
+            }
             activeAlarmId = AlarmService.currentAlarmId
             activeSoundUri = AlarmService.currentSoundUri
             activeVibrationEnabled = AlarmService.currentVibrationEnabled
@@ -426,17 +439,39 @@ fun StrictClockApp(
                                     } else {
                                         activeAlarmId
                                     }
+                                    // Captured before the service stops and
+                                    // clears the ring state.
+                                    val returnScreen = screenBeforeWakeUp
+                                    val startedInForeground =
+                                        AlarmService.currentRingStartedInForeground
                                     context.stopService(
                                         android.content.Intent(context, AlarmService::class.java)
                                     )
+                                    screenBeforeWakeUp = null
+                                    activeIsTimer = false
+                                    activeTimerLabel = ""
+                                    activeAlarmId = -1
+
+                                    // A ring over an open app restores the screen
+                                    // it interrupted. A wake-up activity launched
+                                    // from the background closes instead, so the
+                                    // app does not appear over the lock screen.
+                                    val leaveWakeUp = {
+                                        when {
+                                            returnScreen != null ->
+                                                currentScreen = returnScreen
+                                            startedInForeground ->
+                                                currentScreen = rootTab
+                                            else -> activity?.finish()
+                                        }
+                                        Unit
+                                    }
+
                                     if (wasTimer) {
-                                        // A finished timer is not an alarm: keep it
-                                        // in the list and return to the timer tab
-                                        // instead of closing the app.
-                                        activeIsTimer = false
-                                        activeTimerLabel = ""
-                                        activeAlarmId = -1
-                                        currentScreen = "Timer"
+                                        // A finished timer is not an alarm: the
+                                        // list stays in the app only if the app
+                                        // was already open when it rang.
+                                        leaveWakeUp()
                                     } else {
                                         app.ioScope.launch {
                                             val alarm = if (ringingAlarmId != -1) {
@@ -456,7 +491,7 @@ fun StrictClockApp(
                                                     app.scheduler.schedule(alarm)
                                                 }
                                             }
-                                            activity?.runOnUiThread { activity.finish() }
+                                            activity?.runOnUiThread { leaveWakeUp() }
                                         }
                                     }
                                 },
@@ -470,16 +505,29 @@ fun StrictClockApp(
                                         AlarmService.currentSoundUri
                                     }
                                     val vibration = activeVibrationEnabled
+                                    val returnScreen = screenBeforeWakeUp
+                                    val startedInForeground =
+                                        AlarmService.currentRingStartedInForeground
                                     context.stopService(
                                         android.content.Intent(context, AlarmService::class.java)
                                     )
+                                    screenBeforeWakeUp = null
+                                    activeIsTimer = false
+                                    activeTimerLabel = ""
+                                    activeAlarmId = -1
                                     app.scheduler.scheduleSnooze(
                                         alarmId = ringingId,
                                         soundUri = sound,
                                         vibrationEnabled = vibration,
                                         minutes = snoozeMinutes
                                     )
-                                    activity?.finish()
+                                    when {
+                                        returnScreen != null ->
+                                            currentScreen = returnScreen
+                                        startedInForeground ->
+                                            currentScreen = rootTab
+                                        else -> activity?.finish()
+                                    }
                                 }
                             )
                             "Timer" -> TimerScreen(
