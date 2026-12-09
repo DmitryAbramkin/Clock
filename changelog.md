@@ -5,6 +5,16 @@
 A short history of changes to the app itself. Technical details are in
 [PROJECT_NOTES.md](PROJECT_NOTES.md).
 
+## 3.13.5 — 2026-12-09
+
+- Dismissing an alarm that rang while the app was open no longer closes the
+  app: the screen that was open before the alarm comes back. Snooze returns
+  there too.
+- Dismissing a finished timer returns to the screen that was open when the
+  timer rang. If the app was in the background or the screen was locked, the
+  wake-up screen closes instead of opening the timer list over the lock
+  screen.
+
 ## 3.13.4 — 2026-11-23
 
 - When a timer finishes, its notification with the timer controls disappears

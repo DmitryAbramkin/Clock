@@ -57,6 +57,16 @@ class AlarmService : Service() {
         val ringing: StateFlow<Boolean> = _ringing.asStateFlow()
         val isRinging: Boolean get() = _ringing.value
 
+        /**
+         * Whether [MainActivity] was visible when the current ring started.
+         * The wake-up screen uses it to restore the interrupted app screen
+         * instead of closing the app, and to close its own background launch
+         * instead of leaving the app over the lock screen.
+         */
+        @Volatile
+        var currentRingStartedInForeground = false
+            private set
+
         var currentAlarmId = -1
         var currentSoundUri = ""
         var currentVibrationEnabled = true
@@ -146,6 +156,13 @@ class AlarmService : Service() {
             return START_STICKY
         }
 
+        // Whether the app was already on screen when this ring began. Only
+        // the first ring of a service session defines it: overlapping alarms
+        // reuse the wake-up screen that is already showing.
+        val appVisible = MainActivity.isVisible
+        if (!_ringing.value) {
+            currentRingStartedInForeground = appVisible
+        }
         _ringing.value = true
         currentAlarmId = alarmId
         currentSoundUri = soundUriStr
@@ -158,7 +175,7 @@ class AlarmService : Service() {
         // Its notification must stay in the shade without a heads-up there;
         // the high-importance channel and the full-screen intent are only
         // needed to bring the UI up from the background.
-        val headsUp = !MainActivity.isVisible
+        val headsUp = !appVisible
         quietNotification = !headsUp
         val notification = buildAlarmNotification(
             isTimer,
@@ -450,6 +467,7 @@ class AlarmService : Service() {
         vibrator?.cancel()
         vibrator = null
         _ringing.value = false
+        currentRingStartedInForeground = false
         currentIsTimer = false
         currentTimerId = -1
         currentTimerLabel = ""

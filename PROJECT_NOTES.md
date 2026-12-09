@@ -1,8 +1,8 @@
 # Clock — технические заметки
 
-**Версия:** 3.13.4 (`versionCode 42`)
+**Версия:** 3.13.5 (`versionCode 43`)
 **Пакет:** `com.olivka.clock`
-**Обновлено:** 2026-11-23
+**Обновлено:** 2026-12-09
 **Устройства:** realme RMX3871 (Android 16 / API 36), Xiaomi MI 8 Lite (Android 15 / API 35), Xiaomi 24129PN74G (Android 16 / HyperOS 3.0)
 **История:** [changelog.md](changelog.md) · [changelog.ru.md](changelog.ru.md) · **Лицензии:** [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
@@ -13,7 +13,7 @@
 - Release: `app/build/outputs/apk/release/app-release.apk`, ~2 МБ, R8 + `shrinkResources`, `non-debuggable`, локальная подпись.
 - Debug: `app/build/outputs/apk/debug/app-debug.apk`.
 - Releases: GitHub Actions по тегу `vX.Y.Z` и автоматически при смене версии в `main`; один APK `Clock.apk` и `SHA256SUMS.txt` по стабильной ссылке `releases/latest/download/Clock.apk`.
-- Unit-тесты: **26**, проходят; lint — 0 errors.
+- Unit-тесты: **28**, проходят; lint — 0 errors.
 - Git: `origin` — [github.com/DmitryAbramkin/Clock](https://github.com/DmitryAbramkin/Clock), ветка `main`; CI — GitHub Actions, релизы — по тегам и автоматически при смене `version.txt` в `main`.
 - На устройстве установлен только `com.olivka.clock`; старый `com.hotaro.mascot` удалён, данные перенесены вручную.
 - `.opencode/` входит в проект; скиллы и их лицензии описаны в `.opencode/SKILLS.md`.
@@ -142,6 +142,7 @@ data class TimerEntity(
 - `startForeground()` обёрнут в try/catch (`ForegroundServiceStartNotAllowedException` и OEM-варианты).
 - Если уведомления отключены или на Android 14+ отозван `USE_FULL_SCREEN_INTENT`, WakeUp запускается напрямую.
 - `ringing: StateFlow<Boolean>` переключает Compose на WakeUp, даже если приложение уже открыто.
+- `currentRingStartedInForeground` фиксируется при старте первого звонка в сессии сервиса (`MainActivity.isVisible`), а `headsUp` по-прежнему считается по текущей видимости: повторный звонок поверх уже показанного WakeUp не меняет контекст выхода. По этому флагу Dismiss/Snooze возвращает экран, открытый до звонка, либо закрывает activity, поднятую из фона.
 - `START_STICKY`-рестарт без intent сразу останавливает сервис, чтобы не звонить «фантомным» будильником.
 - `setSilent(true)` не используется (подавляет full-screen intent на Android 16).
 - `ensureAlarmVolume()` поднимает alarm stream до половины при 0/минимуме/mute.
@@ -179,8 +180,9 @@ data class TimerEntity(
 
 `StrictClockApp`
 
-- Dismiss останавливает сервис, one-time deactivate/delete, остальные перепланирует.
-- Для таймера Dismiss останавливает звонок и открывает «Таймеры»; завершённый таймер остаётся в списке с полным временем, на паузе и без прогресса.
+- Dismiss останавливает сервис, one-time deactivate/delete, остальные перепланирует. Если звонок начался поверх открытого приложения, возвращается экран, открытый до звонка; если WakeUp поднят из фона, activity закрывается и приложение не открывается поверх заблокированного экрана.
+- Для таймера Dismiss останавливает звонок. При открытом приложении возвращается экран, открытый до звонка; при звонке из фона activity закрывается. Завершённый таймер остаётся в списке с полным временем, на паузе и без прогресса.
+- Snooze возвращает на экран, открытый до звонка, если приложение было открыто; иначе закрывает WakeUp.
 - `ACTION_RESTORE` поднимает уведомления и точные alarm запущенных таймеров.
 - `SharedFlow` навигации: уведомление открывает `TimerDetail` или вкладку секундомера без пересоздания activity.
 - «Не гасить экран» хранится в `keep_screen_on_timer` и `keep_screen_on_stopwatch`.
